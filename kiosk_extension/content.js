@@ -518,7 +518,9 @@
   // match". Open the match here too, so games picked by touch play on the big screen.
   let lastFollow = 0;
   function followMatchOnGameScreen() {
-    if (screen.width <= screen.height || location.pathname.startsWith("/matches")) return;
+    // Not skipped on /matches: after a game ends this screen stays on the old match page, and the
+    // next match picked by touch must still be followed from there.
+    if (screen.width <= screen.height) return;
     if (Date.now() - lastFollow < 20000) return;
     const b = [...document.querySelectorAll("button")].find((e) => /currently in a match/i.test(e.textContent));
     if (!b) return;
@@ -537,4 +539,6 @@
   });
 
   observer.observe(document.documentElement, { childList: true, subtree: true });
+  // Backup for pages that stop mutating (e.g. a finished match left open).
+  setInterval(followMatchOnGameScreen, 3000);
 })();
