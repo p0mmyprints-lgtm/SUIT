@@ -98,7 +98,8 @@ impl MenuPage {
         badge_update.set_visible(false);
 
         type Open = fn(&Win);
-        let items: [(&str, &str, &str, &str, Open); 5] = [
+        let items: [(&str, &str, &str, &str, Open); 6] = [
+            ("kiosk_start", "view-fullscreen-symbolic", "Start Kiosk", "Open the kiosk pages on the kiosk screens.", |w| w.start_kiosk()),
             ("system", "preferences-system-symbolic", "System Utilities & Tweaks", "Performance, power, and touch tweaks.", |w| w.open_system_page()),
             ("autodarts", "darts-symbolic", "Autodarts Setup", "Board pairing, service, and camera telemetry.", |w| w.open_autodarts_page()),
             ("camera_tools", "camera-photo-symbolic", "Camera Tools", "Focus calibration, camera controls, and the camera optimizer.", |w| w.open_camera_tools_page()),
@@ -124,7 +125,8 @@ impl MenuPage {
                 row.add_suffix(&badge_new);
                 row.add_suffix(&badge_update);
             }
-            let chev = gtk::Image::from_icon_name("go-next-symbolic");
+            // Start Kiosk does something right away instead of opening a page
+            let chev = gtk::Image::from_icon_name(if key == "kiosk_start" { "media-playback-start-symbolic" } else { "go-next-symbolic" });
             chev.set_opacity(0.5);
             chev.set_valign(gtk::Align::Center);
             row.add_suffix(&chev);

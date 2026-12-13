@@ -567,6 +567,18 @@ impl Win {
     pub fn open_kiosk_page(&self) {
         self.open("kiosk", super::kiosk_view::KioskView::new);
     }
+    /// PULSE: the main menu's Start Kiosk row opens the kiosk page on every kiosk screen that is not showing one.
+    pub fn start_kiosk(&self) {
+        self.show_toast(&tr("Starting kiosk..."));
+        let w = self.clone();
+        run_async(crate::core::kiosk_screens::start, move |n| {
+            w.show_toast(&if n > 0 {
+                tr("Kiosk started.")
+            } else {
+                tr("The kiosk is already open, or no screen is a kiosk screen yet (Screen & Touch Manager > Kiosk Mode).")
+            });
+        });
+    }
     pub fn open_inpage_controls_page(&self) {
         self.open("inpage_controls", super::inpage_controls_view::InPageControlsView::new);
     }
