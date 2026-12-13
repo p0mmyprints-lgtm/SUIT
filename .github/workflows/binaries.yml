@@ -4,7 +4,7 @@ name: Binaries
 
 on:
   push:
-    branches: [main]
+    branches: [main, pulse-v3]
   workflow_dispatch:
 
 permissions:
@@ -68,7 +68,8 @@ jobs:
 
   prune:
     needs: build
-    if: always()
+    # not on the PULSE fork: its main is the old Python PULSE, so this would delete every PULSE binary
+    if: always() && github.repository == 'IteraThor/SUIT'
     runs-on: ubuntu-24.04
     # one prune at a time: two quick pushes otherwise delete the same asset twice and the second one fails
     concurrency: binaries-prune

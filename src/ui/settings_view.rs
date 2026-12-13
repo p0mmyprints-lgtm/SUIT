@@ -72,7 +72,7 @@ impl SettingsView {
         // Updates
         let gu = group(&tr("Updates"), "");
         main.append(&gu);
-        let row_update = action_row(&tr("SUIT for Fedora"), &format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION")));
+        let row_update = action_row(&tr("PULSE"), &format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION")));
         let btn_update = gtk::Button::new();
         btn_update.add_css_class("compact-btn");
         btn_update.set_valign(gtk::Align::Center);
@@ -288,7 +288,7 @@ impl SettingsView {
             return;
         }
         if !info.has_update {
-            self.win.show_toast("SUIT for Fedora is up to date.");
+            self.win.show_toast("PULSE is up to date.");
             return;
         }
         let mut body = if info.commits_behind == 1 {
