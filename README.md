@@ -1,32 +1,32 @@
 <div align="center">
-  <img src="assets/icons/suit-icon.png" alt="SUIT for Fedora Logo" width="120">
-  <h1>SUIT for Fedora</h1>
-  <p><strong>Setup Utilities by IteraThor for Autodarts on Fedora Linux</strong></p>
-  <p>📋 <a href="docs/updates/README.md"><strong>Update Log</strong></a>: what's new, with screenshots and how-tos</p>
+  <img src="assets/icons/pommy-banner.png" alt="Pommy Prints" width="140">
+  <h1>PULSE by Pommy Prints</h1>
+  <p><strong>Autodarts Setup, Tools &amp; Control for Fedora Linux</strong></p>
+  <p>Based on <a href="https://github.com/IteraThor/SUIT">SUIT for Fedora by IteraThor</a>, with the Pommy Prints look.</p>
 </div>
 
 ---
 
 ## Quick Install
 
-To install SUIT, copy and run this single command in your terminal:
+Open a terminal on the Fedora PC and run this one command:
 
 ```bash
-git clone https://github.com/IteraThor/SUIT.git && cd SUIT && chmod +x install.sh && ./install.sh
+git clone -b pulse-v4 https://github.com/p0mmyprints-lgtm/SUIT.git PULSE && cd PULSE && chmod +x install.sh && ./install.sh
 ```
 
-Launch **SUIT for Fedora** directly from your application menu or Dash favorites once installed.
+Then open **PULSE** from the application menu or the Dash.
 
-Already installed? Use the **Update** button in SUIT.
+Already installed? Use the **Update** button in PULSE.
 
 ---
 
 ## Uninstalling SUIT for Fedora
 
-To remove SUIT completely:
+To remove PULSE completely:
 
 ```bash
-cd SUIT && ./uninstall.sh
+cd PULSE && ./uninstall.sh
 ```
 *(Use `./uninstall.sh --purge` to also delete saved camera and screen settings.)*
 
