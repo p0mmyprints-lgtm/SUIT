@@ -1,5 +1,6 @@
-//! Autodarts page: the official Autodarts v2 console ('ad') embedded in a VTE terminal that scales its font to
-//! fit, plus restart / reinstall / uninstall tools.
+//! Autodarts page (PULSE "Live board"): board status, the cameras live, and big touch buttons that drive the
+//! board through its local API (restart, calibrate, stop/start, Board Manager, update). The official console
+//! ('ad') in a VTE terminal and the restart / reinstall / uninstall tools sit under Advanced.
 use super::helpers::{alert, ask, icon_button, run_async, set_button_label};
 use super::{Page, Win};
 use crate::core::autodarts::{
@@ -7,6 +8,8 @@ use crate::core::autodarts::{
     uninstall_autodarts,
 };
 use crate::core::i18n::{tr, trf};
+use crate::core::hbvcal::autodarts as board;
+use crate::core::systemd::{restart_unit_scoped, Scope};
 use crate::core::util::home;
 use adw::prelude::*;
 use gtk::{gdk, glib, pango};
@@ -52,6 +55,114 @@ pub struct AutodartsView {
     last_size: Cell<(i32, i32)>,
     fitting: Cell<bool>,
     generation: Cell<u64>,
+    // Live board
+    status_card: gtk::Box,
+    status_title: gtk::Label,
+    status_sub: gtk::Label,
+    status_ver: gtk::Label,
+    cams_box: gtk::Box,
+    pics: RefCell<Vec<gtk::Picture>>,
+    btn_restart_board: gtk::Button,
+    toggle_title: gtk::Label,
+    toggle_sub: gtk::Label,
+    toggle_icon: gtk::Image,
+    update_sub: gtk::Label,
+    advanced: gtk::Revealer,
+    adv_label: gtk::Label,
+    /// Autodarts' /api/state "running": Some(true) scoring, Some(false) paused, None not answering
+    running: Cell<Option<bool>>,
+    // Autodarts account
+    acct_pic: gtk::Picture,
+    acct_title: gtk::Label,
+    acct_sub: gtk::Label,
+    btn_acct: gtk::Button,
+    /// Some(true) signed in, Some(false) signed out, None unknown
+    signed_in: Cell<Option<bool>>,
+    avatar_id: Cell<i64>,
+    login_dialog: RefCell<Option<adw::AlertDialog>>,
+    poll_timer: RefCell<Option<glib::SourceId>>,
+    polling: Cell<bool>,
+    acting: Cell<bool>,
+}
+
+/// One poll of the board: its state, camera rates and a fresh picture from each camera.
+struct BoardSnapshot {
+    user: Option<serde_json::Value>,
+    /// (avatar id, picture) when the avatar changed since the last poll
+    avatar: Option<(i64, Vec<u8>)>,
+    state: Option<serde_json::Value>,
+    fps: Vec<f64>,
+    images: Vec<Option<Vec<u8>>>,
+}
+
+/// Call a board API action, trying each method until one is accepted (the API does not document them).
+fn board_call(path: &str, methods: &[&str]) -> bool {
+    let url = format!("{}{}", board::AUTODARTS_API, path);
+    methods.iter().any(|m| matches!(crate::core::http::request(m, &url, None, None, 6.0), Ok((c, _)) if c < 300))
+}
+
+fn label(text: &str, classes: &[&str]) -> gtk::Label {
+    let l = gtk::Label::new(Some(text));
+    l.set_xalign(0.0);
+    l.set_wrap(true);
+    l.set_wrap_mode(pango::WrapMode::WordChar);
+    for c in classes {
+        l.add_css_class(c);
+    }
+    l
+}
+
+fn icon_badge(icon: &str) -> (gtk::Box, gtk::Image) {
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    b.add_css_class("ad-ic");
+    b.set_halign(gtk::Align::Start);
+    b.set_valign(gtk::Align::Center);
+    let i = gtk::Image::from_icon_name(icon);
+    i.set_pixel_size(30);
+    i.set_hexpand(true);
+    i.set_vexpand(true);
+    b.append(&i);
+    (b, i)
+}
+
+/// A big square-ish touch tile: icon, bold title, plain-English line.
+fn tile(icon: &str, title: &str, sub: &str) -> (gtk::Button, gtk::Label, gtk::Label, gtk::Image) {
+    let btn = gtk::Button::new();
+    btn.add_css_class("ad-tile");
+    btn.set_hexpand(true);
+    let bx = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let (badge, img) = icon_badge(icon);
+    bx.append(&badge);
+    let t = label(title, &["ad-tile-title"]);
+    t.set_margin_top(10);
+    let s = label(sub, &["ad-tile-sub"]);
+    bx.append(&t);
+    bx.append(&s);
+    btn.set_child(Some(&bx));
+    (btn, t, s, img)
+}
+
+/// A full-width touch row: icon, title and line, arrow.
+fn wide_row(icon: &str, title: &str, sub: &str) -> (gtk::Button, gtk::Label) {
+    let btn = gtk::Button::new();
+    btn.add_css_class("ad-tile");
+    btn.add_css_class("ad-wide");
+    let bx = gtk::Box::new(gtk::Orientation::Horizontal, 22);
+    let (badge, _) = icon_badge(icon);
+    bx.append(&badge);
+    let tx = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    tx.set_valign(gtk::Align::Center);
+    tx.set_hexpand(true);
+    tx.append(&label(title, &["ad-tile-title"]));
+    let s = label(sub, &["ad-tile-sub"]);
+    tx.append(&s);
+    bx.append(&tx);
+    let arr = gtk::Image::from_icon_name("go-next-symbolic");
+    arr.set_pixel_size(24);
+    arr.add_css_class("ad-arrow");
+    bx.append(&arr);
+    btn.set_child(Some(&bx));
+    (btn, s)
 }
 
 impl Page for AutodartsView {
@@ -76,6 +187,10 @@ impl Page for AutodartsView {
                 (None, false) => tr("Not installed"),
             });
             set_button_label(&m.btn_reinstall, &tr(if inst { "Reinstall" } else { "Install" }));
+            m.status_ver.set_markup(&match &ver {
+                Some(v) => format!("Autodarts\n<b>{}</b>", glib::markup_escape_text(v)),
+                None => String::new(),
+            });
             m.syncing.set(true);
             m.track_combo.set_selected(beta as u32);
             m.syncing.set(false);
@@ -96,6 +211,9 @@ impl Page for AutodartsView {
         if let Some(id) = self.fit_timer.borrow_mut().take() {
             id.remove();
         }
+        if let Some(id) = self.poll_timer.borrow_mut().take() {
+            id.remove();
+        }
         if let Some(p) = self.child.take() {
             unsafe { libc::kill(p.0, libc::SIGTERM) };
             self.console_active.set(false);
@@ -105,16 +223,116 @@ impl Page for AutodartsView {
 
 impl AutodartsView {
     pub fn new(win: Win) -> Rc<dyn Page> {
+        let page = gtk::Box::new(gtk::Orientation::Vertical, 14);
+        page.set_margin_top(18);
+        page.set_margin_bottom(24);
+        page.set_margin_start(20);
+        page.set_margin_end(20);
+        let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).kinetic_scrolling(true).child(&page).build();
+        scroller.set_vexpand(true);
+        let nav = adw::NavigationPage::builder().title(tr("Autodarts")).tag("autodarts").child(&scroller).build();
+
+        // Status card: one light and one sentence anyone can read
+        let status_card = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+        status_card.add_css_class("ad-status");
+        status_card.add_css_class("ad-wait");
+        let dot = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        dot.add_css_class("ad-dot");
+        dot.set_valign(gtk::Align::Center);
+        status_card.append(&dot);
+        let st = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        st.set_hexpand(true);
+        st.set_valign(gtk::Align::Center);
+        let status_title = label(&tr("Checking the board..."), &["ad-status-title"]);
+        let status_sub = label("", &["ad-tile-sub"]);
+        st.append(&status_title);
+        st.append(&status_sub);
+        status_card.append(&st);
+        let status_ver = gtk::Label::new(None);
+        status_ver.add_css_class("ad-tile-sub");
+        status_ver.set_justify(gtk::Justification::Right);
+        status_ver.set_valign(gtk::Align::Center);
+        status_card.append(&status_ver);
+        page.append(&status_card);
+
+        // Who is signed in to Autodarts, with one button to sign in or out
+        let acct = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+        acct.add_css_class("ad-status");
+        acct.add_css_class("ad-acct");
+        let acct_pic = gtk::Picture::new();
+        acct_pic.set_content_fit(gtk::ContentFit::Cover);
+        acct_pic.set_size_request(52, 52);
+        acct_pic.set_valign(gtk::Align::Center);
+        acct_pic.add_css_class("ad-avatar");
+        let pic_frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        pic_frame.add_css_class("ad-avatar");
+        pic_frame.set_overflow(gtk::Overflow::Hidden);
+        pic_frame.set_valign(gtk::Align::Center);
+        pic_frame.append(&acct_pic);
+        acct.append(&pic_frame);
+        let at = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        at.set_hexpand(true);
+        at.set_valign(gtk::Align::Center);
+        let acct_title = label(&tr("Autodarts account"), &["ad-tile-title"]);
+        let acct_sub = label(&tr("Checking..."), &["ad-tile-sub"]);
+        at.append(&acct_title);
+        at.append(&acct_sub);
+        acct.append(&at);
+        let btn_acct = gtk::Button::with_label(&tr("Sign in"));
+        btn_acct.add_css_class("ad-acct-btn");
+        btn_acct.set_valign(gtk::Align::Center);
+        btn_acct.set_visible(false);
+        acct.append(&btn_acct);
+        page.append(&acct);
+
+        // The cameras, live
+        let cams_box = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+        cams_box.set_homogeneous(true);
+        page.append(&cams_box);
+
+        // One obvious button for the fix that solves most problems
+        let btn_restart_board = gtk::Button::new();
+        btn_restart_board.add_css_class("ad-big");
+        let rb = gtk::Box::new(gtk::Orientation::Horizontal, 18);
+        rb.set_halign(gtk::Align::Center);
+        let ri_icon = gtk::Image::from_icon_name("view-refresh-symbolic");
+        ri_icon.set_pixel_size(32);
+        rb.append(&ri_icon);
+        rb.append(&gtk::Label::new(Some(&tr("Restart board"))));
+        btn_restart_board.set_child(Some(&rb));
+        page.append(&btn_restart_board);
+
+        let grid = gtk::Box::new(gtk::Orientation::Horizontal, 18);
+        grid.set_homogeneous(true);
+        let (btn_calibrate, _, _, _) = tile("find-location-symbolic", &tr("Calibrate"), &tr("Lines the board up again"));
+        let (btn_toggle, toggle_title, toggle_sub, toggle_icon) =
+            tile("media-playback-stop-symbolic", &tr("Stop scoring"), &tr("Pause the board"));
+        grid.append(&btn_calibrate);
+        grid.append(&btn_toggle);
+        page.append(&grid);
+
+        let (btn_manager, _) = wide_row("preferences-system-symbolic", &tr("Board Manager"), &tr("Autodarts' own full setup screen"));
+        page.append(&btn_manager);
+        let (btn_update, update_sub) = wide_row("software-update-available-symbolic", &tr("Update Autodarts"), &tr("Checking for updates..."));
+        page.append(&btn_update);
+
+        // Advanced: the console and the version tools, closed until asked for
+        let btn_adv = gtk::Button::new();
+        btn_adv.add_css_class("flat");
+        btn_adv.add_css_class("ad-adv");
+        btn_adv.set_halign(gtk::Align::Center);
+        let adv_label = gtk::Label::new(Some(&tr("Advanced: console, versions, reinstall")));
+        btn_adv.set_child(Some(&adv_label));
+        page.append(&btn_adv);
         let main = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        main.set_margin_top(12);
-        main.set_margin_bottom(12);
-        main.set_margin_start(16);
-        main.set_margin_end(16);
-        main.set_vexpand(true);
-        let nav = adw::NavigationPage::builder().title(tr("Autodarts")).tag("autodarts").child(&main).build();
+        let advanced = gtk::Revealer::new();
+        advanced.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+        advanced.set_child(Some(&main));
+        page.append(&advanced);
+
         let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
         card.add_css_class("terminal-card");
-        card.set_vexpand(true);
+        card.set_size_request(-1, 620);
         let overlay = gtk::Overlay::new();
         overlay.set_vexpand(true);
         overlay.set_hexpand(true);
@@ -203,6 +421,30 @@ impl AutodartsView {
             last_size: Cell::new((0, 0)),
             fitting: Cell::new(false),
             generation: Cell::new(0),
+            status_card,
+            status_title,
+            status_sub,
+            status_ver,
+            cams_box,
+            pics: RefCell::new(Vec::new()),
+            btn_restart_board,
+            toggle_title,
+            toggle_sub,
+            toggle_icon,
+            update_sub,
+            advanced,
+            adv_label,
+            running: Cell::new(None),
+            acct_pic,
+            acct_title,
+            acct_sub,
+            btn_acct,
+            signed_in: Cell::new(None),
+            avatar_id: Cell::new(0),
+            login_dialog: RefCell::new(None),
+            poll_timer: RefCell::new(None),
+            polling: Cell::new(false),
+            acting: Cell::new(false),
         });
         me.new_terminal();
         let m = me.clone();
@@ -235,12 +477,38 @@ impl AutodartsView {
         let m = me.clone();
         me.nav.connect_map(move |_| {
             m.page_active.set(true);
-            m.start_fit_timer();
             m.clone().refresh();
-            if !m.console_active.get() && !m.spawn_pending.get() && m.spawn_wait.borrow().is_none() {
-                m.spawn_console(false);
+            m.start_polling();
+            if m.advanced.reveals_child() {
+                m.open_console();
             }
         });
+        let m = me.clone();
+        btn_adv.connect_clicked(move |_| {
+            let open = !m.advanced.reveals_child();
+            m.advanced.set_reveal_child(open);
+            m.adv_label.set_text(&tr(if open { "Hide advanced" } else { "Advanced: console, versions, reinstall" }));
+            if open {
+                m.open_console();
+            } else if let Some(p) = m.child.take() {
+                // the console holds the API port and cameras open: close it with the section
+                unsafe { libc::kill(p.0, libc::SIGTERM) };
+                m.console_active.set(false);
+            }
+        });
+        let m = me.clone();
+        me.btn_restart_board.connect_clicked(move |_| m.restart_board());
+        let m = me.clone();
+        btn_calibrate.connect_clicked(move |_| m.calibrate());
+        let m = me.clone();
+        btn_toggle.connect_clicked(move |_| m.toggle_scoring());
+        btn_manager.connect_clicked(move |_| {
+            let _ = super::helpers::open_browser_url(&format!("{}/", crate::core::autodarts::base_url()));
+        });
+        let m = me.clone();
+        btn_update.connect_clicked(move |_| m.update_autodarts());
+        let m = me.clone();
+        me.btn_acct.connect_clicked(move |_| m.account_clicked());
         let m = me.clone();
         me.nav.connect_unmap(move |_| m.clone().on_closed());
         me
@@ -417,6 +685,330 @@ impl AutodartsView {
         );
     }
 
+    fn open_console(self: &Rc<Self>) {
+        self.start_fit_timer();
+        if !self.console_active.get() && !self.spawn_pending.get() && self.spawn_wait.borrow().is_none() {
+            self.spawn_console(false);
+        }
+    }
+
+    fn start_polling(self: &Rc<Self>) {
+        if self.poll_timer.borrow().is_some() {
+            return;
+        }
+        self.poll();
+        let m = Rc::downgrade(self);
+        let id = super::helpers::every(1500, move || {
+            let Some(m) = m.upgrade() else { return false };
+            m.poll();
+            true
+        });
+        *self.poll_timer.borrow_mut() = Some(id);
+    }
+
+    fn poll(self: &Rc<Self>) {
+        if !self.page_active.get() || self.polling.replace(true) {
+            return;
+        }
+        let m = self.clone();
+        let last_avatar = self.avatar_id.get();
+        run_async(
+            move || {
+                let user = board::get_json("/api/user", 1.5);
+                let aid = user.as_ref().and_then(|u| u["avatar"].as_i64()).unwrap_or(0);
+                let avatar = if aid != 0 && aid != last_avatar { board::get_bytes("/api/user/avatar", 2.0).map(|b| (aid, b)) } else { None };
+                let state = board::get_json("/api/state", 1.5);
+                let fps: Vec<f64> = board::get_json("/api/cams/stats", 1.5)
+                    .and_then(|s| s["fps"].as_array().map(|a| a.iter().map(|f| f.as_f64().unwrap_or(0.0)).collect()))
+                    .unwrap_or_default();
+                let images = if state.is_some() { (0..fps.len()).map(|i| board::get_bytes(&format!("/api/img/cams/{}", i), 2.0)).collect() } else { Vec::new() };
+                BoardSnapshot { user, avatar, state, fps, images }
+            },
+            move |snap| {
+                m.polling.set(false);
+                m.show_snapshot(snap);
+            },
+        );
+    }
+
+    fn set_status(&self, kind: &str, title: &str, sub: &str) {
+        for k in ["ad-ok", "ad-warn", "ad-bad", "ad-wait"] {
+            self.status_card.remove_css_class(k);
+        }
+        self.status_card.add_css_class(kind);
+        self.status_title.set_text(title);
+        self.status_sub.set_text(sub);
+    }
+
+    fn show_snapshot(self: &Rc<Self>, mut snap: BoardSnapshot) {
+        self.show_user(snap.user.take(), snap.avatar.take());
+        // camera pictures: one tile per camera Autodarts uses
+        if self.pics.borrow().len() != snap.images.len() {
+            while let Some(c) = self.cams_box.first_child() {
+                self.cams_box.remove(&c);
+            }
+            let mut pics = Vec::new();
+            for i in 0..snap.images.len() {
+                let ov = gtk::Overlay::new();
+                ov.add_css_class("ad-cam");
+                let pic = gtk::Picture::new();
+                pic.set_content_fit(gtk::ContentFit::Cover);
+                pic.set_size_request(-1, 150);
+                ov.set_child(Some(&pic));
+                let tag = gtk::Label::new(Some(&trf("Cam {n}", &[("n", &(i + 1).to_string())])));
+                tag.add_css_class("ad-cam-tag");
+                tag.set_halign(gtk::Align::Start);
+                tag.set_valign(gtk::Align::Start);
+                ov.add_overlay(&tag);
+                self.cams_box.append(&ov);
+                pics.push(pic);
+            }
+            *self.pics.borrow_mut() = pics;
+        }
+        for (pic, img) in self.pics.borrow().iter().zip(&snap.images) {
+            if let Some(b) = img {
+                if let Ok(t) = gdk::Texture::from_bytes(&glib::Bytes::from(b)) {
+                    pic.set_paintable(Some(&t));
+                }
+            }
+        }
+        self.cams_box.set_visible(!snap.images.is_empty());
+
+        let Some(state) = snap.state else {
+            self.running.set(None);
+            self.set_toggle(false);
+            self.set_status("ad-bad", &tr("Autodarts isn't running"), &tr("Tap Restart board to start it again."));
+            return;
+        };
+        let running = state["running"].as_bool().unwrap_or(false);
+        self.running.set(Some(running));
+        self.set_toggle(running);
+        let dead: Vec<String> = snap.fps.iter().enumerate().filter(|(_, f)| **f < 5.0).map(|(i, _)| (i + 1).to_string()).collect();
+        if !state["connected"].as_bool().unwrap_or(true) {
+            self.set_status("ad-warn", &tr("Not connected to Autodarts"), &tr("Check the internet, then tap Restart board."));
+        } else if !running {
+            self.set_status("ad-warn", &tr("Scoring is paused"), &tr("Tap Start scoring to score darts again."));
+        } else if !dead.is_empty() {
+            self.set_status(
+                "ad-warn",
+                &trf("Camera {n} isn't sending pictures", &[("n", &dead.join(", "))]),
+                &tr("Check its cable, then tap Restart board."),
+            );
+        } else {
+            let what = match state["status"].as_str().unwrap_or("") {
+                "Throw" | "throw" => tr("ready to throw"),
+                "Takeout" | "takeout" | "Takeout in progress" => tr("take your darts out"),
+                s if s.is_empty() => tr("ready"),
+                s => s.to_lowercase(),
+            };
+            let n = snap.fps.len();
+            self.set_status("ad-ok", &tr("Board is ready"), &trf("{n} cameras seeing the board · {what}", &[("n", &n.to_string()), ("what", &what)]));
+        }
+    }
+
+    fn show_user(self: &Rc<Self>, user: Option<serde_json::Value>, avatar: Option<(i64, Vec<u8>)>) {
+        if let Some((id, b)) = avatar {
+            if let Ok(t) = gdk::Texture::from_bytes(&glib::Bytes::from(&b)) {
+                self.acct_pic.set_paintable(Some(&t));
+                self.avatar_id.set(id);
+            }
+        }
+        let Some(u) = user else {
+            self.signed_in.set(None);
+            self.acct_title.set_text(&tr("Autodarts account"));
+            self.acct_sub.set_text(&tr("Shows once the board is running"));
+            self.btn_acct.set_visible(false);
+            return;
+        };
+        let signed = u["signedIn"].as_bool().unwrap_or(false);
+        self.signed_in.set(Some(signed));
+        self.btn_acct.set_visible(true);
+        self.acct_pic.set_visible(signed);
+        if signed {
+            let name = u["name"].as_str().unwrap_or("");
+            self.acct_title.set_text(&trf("Signed in as {name}", &[("name", &name)]));
+            self.acct_sub.set_text(&tr(if u["plus"].as_bool().unwrap_or(false) { "Autodarts Plus · this board scores for this account" } else { "This board scores for this account" }));
+            self.btn_acct.set_label(&tr("Sign out"));
+            self.btn_acct.remove_css_class("ad-acct-signin");
+            if let Some(d) = self.login_dialog.borrow_mut().take() {
+                d.force_close();
+                self.win.show_toast(&trf("Signed in as {name}", &[("name", &name)]));
+            }
+        } else {
+            self.acct_title.set_text(&tr("Not signed in"));
+            self.acct_sub.set_text(&tr("Sign in so your games and stats are saved"));
+            self.btn_acct.set_label(&tr("Sign in"));
+            self.btn_acct.add_css_class("ad-acct-signin");
+            // a sign-in in progress: show its code as soon as Autodarts has one
+            let login = &u["login"];
+            let code = login["userCode"].as_str().unwrap_or("");
+            if login["active"].as_bool().unwrap_or(false) && !code.is_empty() && self.login_dialog.borrow().is_none() {
+                let uri = login["verificationUri"].as_str().unwrap_or("");
+                let full = login["verificationUriComplete"].as_str().unwrap_or("");
+                self.show_login_code(code, uri, full);
+            }
+        }
+    }
+
+    fn show_login_code(self: &Rc<Self>, code: &str, uri: &str, uri_complete: &str) {
+        let d = alert(&tr("Sign in to Autodarts"), &tr("Scan this with your phone's camera, then tap Sign in on your phone."), &[("cancel", &tr("Cancel"))], None, None);
+        let bx = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        bx.set_halign(gtk::Align::Center);
+        let link = if uri_complete.is_empty() { uri } else { uri_complete };
+        if let Some(t) = super::helpers::generate_qr_texture(link) {
+            let pic = gtk::Picture::for_paintable(&t);
+            pic.set_size_request(300, 300);
+            pic.set_can_shrink(false);
+            pic.add_css_class("ad-qr");
+            bx.append(&pic);
+        }
+        let alt = gtk::Label::new(None);
+        alt.set_markup(&format!(
+            "<span size=\"small\">{}</span>\n<span size=\"x-large\" weight=\"heavy\" letter_spacing=\"3000\">{}</span>",
+            glib::markup_escape_text(&trf("No camera? Go to {uri} and type:", &[("uri", &uri)])),
+            glib::markup_escape_text(code),
+        ));
+        alt.set_justify(gtk::Justification::Center);
+        alt.add_css_class("dim-label");
+        bx.append(&alt);
+        d.set_extra_child(Some(&bx));
+        *self.login_dialog.borrow_mut() = Some(d.clone());
+        let m = self.clone();
+        ask(&self.nav, d, move |r| {
+            if r == "cancel" && m.login_dialog.borrow_mut().take().is_some() {
+                run_async(|| board_call("/api/user/login/cancel", &["POST", "PUT"]), |_| {});
+            }
+        });
+    }
+
+    fn account_clicked(self: &Rc<Self>) {
+        match self.signed_in.get() {
+            Some(false) => {
+                self.act(tr("Asking Autodarts for a sign-in code..."), tr("Enter the code on your phone"), tr("Could not start sign-in. Is the internet on?"), || {
+                    board_call("/api/user/login", &["POST", "PUT", "GET"])
+                });
+            }
+            Some(true) => {
+                let d = alert(
+                    &tr("Sign out of Autodarts?"),
+                    &tr("This board stops scoring for this account until someone signs in again."),
+                    &[("cancel", &tr("Cancel")), ("out", &tr("Sign out"))],
+                    None,
+                    Some("out"),
+                );
+                let m = self.clone();
+                ask(&self.nav, d, move |r| {
+                    if r == "out" {
+                        m.act(tr("Signing out..."), tr("Signed out"), tr("Could not sign out"), || {
+                            board_call("/api/user/logout", &["POST", "DELETE", "PUT"])
+                        });
+                    }
+                });
+            }
+            None => {}
+        }
+    }
+
+    fn set_toggle(&self, running: bool) {
+        if running {
+            self.toggle_title.set_text(&tr("Stop scoring"));
+            self.toggle_sub.set_text(&tr("Pause the board"));
+            self.toggle_icon.set_icon_name(Some("media-playback-stop-symbolic"));
+        } else {
+            self.toggle_title.set_text(&tr("Start scoring"));
+            self.toggle_sub.set_text(&tr("Turn the board back on"));
+            self.toggle_icon.set_icon_name(Some("media-playback-start-symbolic"));
+        }
+    }
+
+    /// Run one board action off the main thread, one at a time, with a toast before and after.
+    fn act<F: FnOnce() -> bool + Send + 'static>(self: &Rc<Self>, start: String, ok: String, fail: String, f: F) {
+        if self.acting.replace(true) {
+            return;
+        }
+        self.win.show_toast(&start);
+        self.btn_restart_board.set_sensitive(false);
+        let m = self.clone();
+        run_async(f, move |good| {
+            m.acting.set(false);
+            m.btn_restart_board.set_sensitive(true);
+            m.win.show_toast(if good { &ok } else { &fail });
+            m.poll();
+        });
+    }
+
+    fn restart_board(self: &Rc<Self>) {
+        self.act(tr("Restarting the board... about 10 seconds"), tr("Board restarted"), tr("Could not restart the board"), || {
+            if restart_unit_scoped("autodarts.service", Scope::Auto) {
+                return true;
+            }
+            // not a service here: ask Autodarts itself
+            let url = format!("{}/api/restart", board::AUTODARTS_API);
+            matches!(crate::core::http::request("POST", &url, None, None, 4.0), Ok((c, _)) if c < 300)
+        });
+    }
+
+    fn calibrate(self: &Rc<Self>) {
+        self.act(
+            tr("Calibrating... keep darts out of the board"),
+            tr("Calibration started. It takes about a minute."),
+            tr("Could not start calibration. Is the board running?"),
+            board::calibrate_board,
+        );
+    }
+
+    fn toggle_scoring(self: &Rc<Self>) {
+        match self.running.get() {
+            None => self.restart_board(),
+            Some(running) => {
+                let path = if running { "/api/stop" } else { "/api/start" };
+                let (start, ok) = if running { (tr("Pausing the board..."), tr("Scoring paused")) } else { (tr("Starting the board..."), tr("Scoring is back on")) };
+                self.act(start, ok, tr("The board did not answer"), move || {
+                    board_call(path, &["PUT", "POST"])
+                });
+            }
+        }
+    }
+
+    fn latest_version(&self) -> Option<String> {
+        let beta = self.installed.borrow().as_deref().is_some_and(is_beta_version);
+        self.versions.borrow()[beta as usize].as_ref().and_then(|l| l.first().cloned())
+    }
+
+    fn update_update_row(&self) {
+        let installed = self.installed.borrow().clone();
+        self.update_sub.set_text(&match (self.latest_version(), installed) {
+            (Some(l), Some(i)) if l == i => trf("You have the latest ({version})", &[("version", &i)]),
+            (Some(l), _) => trf("{version} is ready to install", &[("version", &l)]),
+            (None, Some(i)) => trf("Installed: {version}", &[("version", &i)]),
+            (None, None) => tr("Install the latest Autodarts"),
+        });
+    }
+
+    fn update_autodarts(self: &Rc<Self>) {
+        let installed = self.installed.borrow().clone();
+        let latest = self.latest_version();
+        if latest.is_some() && latest == installed {
+            self.win.show_toast(&tr("Autodarts is already up to date."));
+            return;
+        }
+        let beta = installed.as_deref().is_some_and(is_beta_version);
+        let what = latest.clone().unwrap_or_else(|| tr("the latest version"));
+        let d = alert(
+            &tr("Update Autodarts?"),
+            &trf("Installs {version}. Sign-in and cameras are kept. Scoring stops for about a minute.", &[("version", &what)]),
+            &[("cancel", &tr("Cancel")), ("update", &tr("Update"))],
+            Some("update"),
+            None,
+        );
+        let m = self.clone();
+        ask(&self.nav, d, move |r| {
+            if r == "update" {
+                m.install(Some((beta, None)));
+            }
+        });
+    }
+
     /// Both version lists, once per page: a few KB from the index the official installer reads.
     fn fetch_versions(self: &Rc<Self>) {
         if self.fetching.get() || self.versions.borrow().iter().all(|v| v.is_some()) {
@@ -436,6 +1028,7 @@ impl AutodartsView {
                 }
                 drop(got);
                 m.fill_versions();
+                m.update_update_row();
             },
         );
     }
@@ -535,7 +1128,7 @@ impl AutodartsView {
             m.spinner.set_visible(false);
             m.win.show_toast(&msg);
             m.clone().refresh();
-            if install && ok {
+            if install && ok && m.advanced.reveals_child() {
                 let m2 = m.clone();
                 super::helpers::once(1500, move || m2.spawn_console(true));
             }

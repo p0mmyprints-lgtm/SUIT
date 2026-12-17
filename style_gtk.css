@@ -601,3 +601,33 @@ preferencesgroup row:focus-within {
 /* Website: pill-shaped lime buttons with bold dark text */
 button.suggested-action { border-radius: 999px; font-weight: 800; }
 .dim-label { color: #a3abb7; }
+
+/* ===== PULSE Live board (Autodarts page): big touch targets for anyone ===== */
+.ad-status { background-color: #191d23; border: 1px solid #2b313a; border-radius: 20px; padding: 18px 22px; }
+.ad-dot { min-width: 28px; min-height: 28px; border-radius: 999px; background-color: #a3abb7; }
+.ad-ok .ad-dot { background-color: #7ed321; box-shadow: 0 0 0 7px alpha(#7ed321, 0.18); }
+.ad-warn .ad-dot { background-color: #f2c230; box-shadow: 0 0 0 7px alpha(#f2c230, 0.18); }
+.ad-bad .ad-dot { background-color: #e01b24; box-shadow: 0 0 0 7px alpha(#e01b24, 0.2); }
+.ad-bad { border-color: alpha(#e01b24, 0.5); }
+.ad-status-title { font-size: 23px; font-weight: 800; }
+.ad-tile-title { font-size: 19px; font-weight: 800; }
+.ad-tile-sub { font-size: 14px; color: #a3abb7; }
+.ad-cam { border-radius: 18px; border: 1px solid #2b313a; background-color: #000; }
+.ad-cam picture { border-radius: 18px; }
+.ad-cam-tag { margin: 8px; padding: 3px 10px; border-radius: 999px; background-color: alpha(#000, 0.65); color: #ffffff; font-weight: 700; font-size: 13px; }
+button.ad-big { min-height: 76px; border-radius: 999px; background-color: #7ed321; color: #0d1105; font-size: 24px; font-weight: 800; border: none; }
+button.ad-big:hover { background-color: #9be54a; }
+button.ad-big:active { background-color: #6bb81c; }
+button.ad-big:disabled { opacity: 0.55; }
+button.ad-tile { background-color: #191d23; border: 1px solid #2b313a; border-radius: 20px; padding: 16px 18px; color: #eef1f4; }
+button.ad-tile:hover { background-color: #20252d; border-color: #7ed321; }
+button.ad-tile:active { background-color: #262c35; }
+button.ad-wide { padding: 12px 18px; }
+.ad-ic { min-width: 52px; min-height: 52px; border-radius: 14px; background-color: #20252d; color: #7ed321; }
+.ad-arrow { color: #7ed321; }
+button.ad-adv { font-size: 15px; color: #a3abb7; padding: 12px 20px; }
+.ad-acct { padding: 12px 18px; }
+.ad-avatar { border-radius: 999px; min-width: 52px; min-height: 52px; }
+button.ad-acct-btn { min-height: 52px; padding: 0 22px; border-radius: 999px; font-size: 17px; font-weight: 700; background-color: #20252d; border: 1px solid #2b313a; color: #eef1f4; }
+button.ad-acct-btn.ad-acct-signin { background-color: #7ed321; color: #0d1105; border-color: #7ed321; font-weight: 800; }
+.ad-qr { background-color: #ffffff; padding: 14px; border-radius: 16px; }
