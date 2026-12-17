@@ -11,8 +11,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// Large pages with a live view: they open the window maximized
-const CAMERA_PAGES: [&str; 2] = ["camera_controls", "camera_optimizer"];
+/// Pages that open maximized: the camera tools, and the PULSE Live board (big touch buttons, cameras live)
+const CAMERA_PAGES: [&str; 3] = ["camera_controls", "camera_optimizer", "autodarts"];
 /// The main menu's size. Every page keeps it unless its content needs more room; then the window grows (up to
 /// the screen) instead of scrolling, and shrinks back on the next page.
 const BASE_SIZE: (i32, i32) = (760, 640);

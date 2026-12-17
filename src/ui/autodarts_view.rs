@@ -230,6 +230,8 @@ impl AutodartsView {
         page.set_margin_end(20);
         let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).kinetic_scrolling(true).child(&page).build();
         scroller.set_vexpand(true);
+        // the window sizes itself to the whole page (every button on screen), up to the screen's height
+        scroller.set_propagate_natural_height(true);
         let nav = adw::NavigationPage::builder().title(tr("Autodarts")).tag("autodarts").child(&scroller).build();
 
         // Status card: one light and one sentence anyone can read
@@ -795,11 +797,17 @@ impl AutodartsView {
                 &tr("Check its cable, then tap Restart board."),
             );
         } else {
-            let what = match state["status"].as_str().unwrap_or("") {
-                "Throw" | "throw" => tr("ready to throw"),
-                "Takeout" | "takeout" | "Takeout in progress" => tr("take your darts out"),
-                s if s.is_empty() => tr("ready"),
-                s => s.to_lowercase(),
+            let raw: String = state["status"].as_str().unwrap_or("").to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+            let what = if raw.contains("takeout") {
+                tr("take your darts out")
+            } else if raw.contains("throw") || raw.is_empty() {
+                tr("ready to throw")
+            } else if raw.contains("calibrat") {
+                tr("calibrating")
+            } else if raw.contains("start") {
+                tr("starting up")
+            } else {
+                tr("ready")
             };
             let n = snap.fps.len();
             self.set_status("ad-ok", &tr("Board is ready"), &trf("{n} cameras seeing the board · {what}", &[("n", &n.to_string()), ("what", &what)]));
@@ -830,7 +838,9 @@ impl AutodartsView {
             self.acct_sub.set_text(&tr(if u["plus"].as_bool().unwrap_or(false) { "Autodarts Plus · this board scores for this account" } else { "This board scores for this account" }));
             self.btn_acct.set_label(&tr("Sign out"));
             self.btn_acct.remove_css_class("ad-acct-signin");
-            if let Some(d) = self.login_dialog.borrow_mut().take() {
+            // take it out first: closing fires the dialog's response, which looks at login_dialog too
+            let open_dialog = self.login_dialog.borrow_mut().take();
+            if let Some(d) = open_dialog {
                 d.force_close();
                 self.win.show_toast(&trf("Signed in as {name}", &[("name", &name)]));
             }
@@ -875,7 +885,8 @@ impl AutodartsView {
         *self.login_dialog.borrow_mut() = Some(d.clone());
         let m = self.clone();
         ask(&self.nav, d, move |r| {
-            if r == "cancel" && m.login_dialog.borrow_mut().take().is_some() {
+            let was_open = m.login_dialog.borrow_mut().take().is_some();
+            if r == "cancel" && was_open {
                 run_async(|| board_call("/api/user/login/cancel", &["POST", "PUT"]), |_| {});
             }
         });
