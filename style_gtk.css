@@ -497,38 +497,38 @@ popover.ks-more > contents { padding: 6px; min-width: 200px; }
 button.ks-tile.lamp-on { background-color: #f8e45c; color: #1e1e1e; }
 
 
-/* ===== PULSE theme (Pommy Prints): green on near-black ===== */
+/* ===== PULSE theme (Pommy Prints): charcoal + lime, matching pommyprints.com.au ===== */
 /* Everything upstream draws with the accent colour (switches, suggested buttons, NEW pills,
-   selected camera cards, focus rings, links) turns Pommy green from these four lines. */
-@define-color accent_color #55c94b;
-@define-color accent_bg_color #3faa38;
-@define-color accent_fg_color #ffffff;
-@define-color window_bg_color #101210;
-@define-color view_bg_color #121512;
-@define-color headerbar_bg_color #121512;
-@define-color card_bg_color #151815;
-@define-color popover_bg_color #171a17;
-@define-color dialog_bg_color #151815;
+   selected camera cards, focus rings, links) turns Pommy lime from these four lines. */
+@define-color accent_color #7ed321;
+@define-color accent_bg_color #7ed321;
+@define-color accent_fg_color #0d1105;
+@define-color window_bg_color #111418;
+@define-color view_bg_color #14161a;
+@define-color headerbar_bg_color #14161a;
+@define-color card_bg_color #191d23;
+@define-color popover_bg_color #20252d;
+@define-color dialog_bg_color #191d23;
 
 .pommy-title {
-    color: #55c94b;
+    color: #7ed321;
     font-weight: 800;
 }
 
 .banner-card {
-    background-color: #151815;
-    border: 1px solid #294329;
+    background-color: #191d23;
+    border: 1px solid #2b313a;
     border-radius: 16px;
 }
 
 list.boxed-list > row image {
-    color: #55c94b;
+    color: #7ed321;
 }
 
 .tile-card,
 .tile-card-compact {
-    background-color: #141814;
-    border: 1px solid #294329;
+    background-color: #191d23;
+    border: 1px solid #2b313a;
 }
 
 .secondary-btn,
@@ -536,9 +536,9 @@ button.compact-btn,
 .compact-btn,
 .touch-btn,
 .angle-touch-btn {
-    background-color: #171b17;
-    border: 1px solid #315a31;
-    color: #eeeeee;
+    background-color: #20252d;
+    border: 1px solid #2b313a;
+    color: #eef1f4;
 }
 
 .secondary-btn:hover,
@@ -546,24 +546,24 @@ button.compact-btn:hover,
 .compact-btn:hover,
 .touch-btn:hover,
 .angle-touch-btn:hover {
-    background-color: #1d261d;
-    border-color: #55c94b;
+    background-color: #262c35;
+    border-color: #7ed321;
 }
 
 /* Green main buttons (Check for Updates, Save, Start ...) */
 button.suggested-action,
 .touch-btn.suggested-action,
 .compact-btn.suggested-action {
-    background-color: #3faa38;
-    color: #ffffff;
-    border-color: #55c94b;
+    background-color: #7ed321;
+    color: #0d1105;
+    border-color: #7ed321;
 }
 
 button.suggested-action:hover,
 .touch-btn.suggested-action:hover,
 .compact-btn.suggested-action:hover {
-    background-color: #49b941;
-    border-color: #63d85a;
+    background-color: #9be54a;
+    border-color: #9be54a;
 }
 
 /* Keep destructive controls red */
@@ -574,26 +574,30 @@ button.suggested-action:hover,
 }
 
 switch:checked {
-    background-color: #55c94b;
+    background-color: #7ed321;
 }
 
 dropdown > button,
 combobox button {
-    background-color: #171b17;
-    border: 1px solid #315a31;
+    background-color: #20252d;
+    border: 1px solid #2b313a;
 }
 
 dropdown > button:hover,
 combobox button:hover {
-    border-color: #55c94b;
+    border-color: #7ed321;
 }
 
 selection {
-    background-color: #3faa38;
-    color: #ffffff;
+    background-color: #7ed321;
+    color: #0d1105;
 }
 
 preferencesgroup row:focus,
 preferencesgroup row:focus-within {
     outline: none;
 }
+
+/* Website: pill-shaped lime buttons with bold dark text */
+button.suggested-action { border-radius: 999px; font-weight: 800; }
+.dim-label { color: #a3abb7; }

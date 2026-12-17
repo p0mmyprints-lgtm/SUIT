@@ -67,6 +67,11 @@ impl MenuPage {
         st.set_xalign(0.0);
         st.add_css_class("dim-label");
         text.append(&st);
+        let cr = gtk::Label::new(Some("Based on SUIT for Fedora by IteraThor"));
+        cr.set_xalign(0.0);
+        cr.add_css_class("dim-label");
+        cr.add_css_class("caption");
+        text.append(&cr);
         inner.append(&text);
         // Shown only when a SUIT update exists; the update itself runs from Settings
         let btn_update = icon_button("software-update-available-symbolic", "Update Available", "update-available-btn compact-btn", 34, false);
